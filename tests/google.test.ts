@@ -58,3 +58,25 @@ describe('Google', () => {
     expect(decodeURIComponent(u2.split('waypoints=')[1]).split('|')).toHaveLength(8);
   });
 });
+
+describe('Send to PC file is also GeoJSON', () => {
+  it('has trips as lines and stops as points, and the viewer still reads it', async () => {
+    const { buildGeoFeatures } = await import('../src/core/geojson');
+    const { buildTripFile, readTripFile } = await import('../src/core/tripFile');
+    const raw = deliveryDay();
+    const a = analyze(raw, HOLD_ANALYZE);
+    const seg = segment(a);
+    const file = buildTripFile({ id: 1, name: null, startedAt: raw[0].t, endedAt: null }, raw);
+    file.type = 'FeatureCollection';
+    file.features = buildGeoFeatures(a, seg);
+    const json = JSON.parse(JSON.stringify(file));
+    expect(json.type).toBe('FeatureCollection');
+    const lines = json.features.filter((f: any) => f.geometry.type === 'LineString');
+    const pins = json.features.filter((f: any) => f.geometry.type === 'Point');
+    expect(lines).toHaveLength(seg.legs.length);
+    expect(pins).toHaveLength(seg.endpoints.length);
+    // GeoJSON order is [longitude, latitude]
+    expect(Math.abs(pins[0].geometry.coordinates[0] - 36.8)).toBeLessThan(0.1);
+    expect(readTripFile(json).points).toHaveLength(raw.length);
+  });
+});

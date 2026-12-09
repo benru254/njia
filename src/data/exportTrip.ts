@@ -2,6 +2,7 @@
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { fileStamp, formatDate, formatDurationShort, formatTime } from '../core/format';
+import { buildGeoFeatures } from '../core/geojson';
 import { buildKml } from '../core/kml';
 import { GpxWaypoint, TripMeta, buildGpx, buildTripFile } from '../core/tripFile';
 import { RawPoint, TripFile } from '../core/types';
@@ -77,10 +78,17 @@ export async function shareKml(trip: TripRow): Promise<void> {
   );
 }
 
-/** Njia backup: the full recording with your corrections and named places, for the PC viewer. */
+/**
+ * Njia backup: the full recording with your corrections and named places, for the PC viewer.
+ * It is also valid GeoJSON (trips as lines, stops as points), so Google Earth opens it too.
+ */
 export async function shareBackup(trip: TripRow): Promise<void> {
   const { file, points } = await loadTripFile(trip);
   if (!points.length) throw new Error('This recording has no GPS points yet.');
+  const x = await loadInputs(trip.id);
+  const { a, seg } = analyzeInputs(x);
+  file.type = 'FeatureCollection';
+  file.features = buildGeoFeatures(a, seg, { modes: x.modes, vehicle: x.settings.vehicle });
   await shareText(
     `njia_${fileStamp(trip.started_at)}.json`,
     JSON.stringify(file),

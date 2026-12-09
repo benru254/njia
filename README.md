@@ -85,6 +85,9 @@ Google does not let other apps add to its Timeline, so these are the two ways:
 - **One trip in Google Maps:** in a trip's **Trip** tab tap **Open this trip in Google Maps**. Google draws its own road
   route through 8 points of your real path: close to where you went, not exact.
 - **Single points:** **Google Maps** and **Navigate** on every stop.
+- **Any file from the PC:** the **Send to PC** file (.json) also opens in Google Earth (Import › choose the file): it
+  is valid GeoJSON as well as a Njia backup. On a PC you can also open it in `njia-viewer.html` and click
+  **Save KML for Google**.
 
 ## 6. View on your PC
 

@@ -167,6 +167,12 @@ export interface TripExtras {
 
 /** The file format used for backup and for sending a recording to the viewer. */
 export interface TripFile extends TripExtras {
+  /**
+   * Optional: makes the file valid GeoJSON too, so Google Earth / My Maps can open it.
+   * The Njia viewer ignores these and reads `points` below.
+   */
+  type?: 'FeatureCollection';
+  features?: unknown[];
   format: 'njia-trip';
   version: 1;
   trip: {
