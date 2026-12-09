@@ -54,18 +54,24 @@ export async function setActiveTrip(id: number): Promise<void> {
 export async function dayTrip(day: string, firstT: number): Promise<TripRow> {
   const db = await getDb();
   const found = await db.getFirstAsync<TripRow>('SELECT * FROM trips WHERE auto_day = ? ORDER BY id LIMIT 1', [day]);
-  if (found) return found;
+  if (found) {
+    if (found.ended_at != null) {
+      // Closed earlier (for example a trip from the night before ran into it): open it again.
+      await db.runAsync('UPDATE trips SET ended_at = NULL WHERE id = ?', [found.id]);
+      found.ended_at = null;
+    }
+    return found;
+  }
   const res = await db.runAsync('INSERT INTO trips (started_at, auto_day) VALUES (?, ?)', [firstT, day]);
   return (await getTrip(res.lastInsertRowId))!;
 }
 
-/** Always-on day recordings that are still open but whose day is over. */
-export async function openPastDays(today: string): Promise<TripRow[]> {
+/** Recordings still open that are not the one being recorded into now. */
+export async function openOtherTrips(activeId: number | null): Promise<TripRow[]> {
   const db = await getDb();
-  return db.getAllAsync<TripRow>(
-    'SELECT * FROM trips WHERE auto_day IS NOT NULL AND auto_day < ? AND ended_at IS NULL ORDER BY auto_day',
-    [today]
-  );
+  return db.getAllAsync<TripRow>('SELECT * FROM trips WHERE ended_at IS NULL AND id != ? ORDER BY started_at', [
+    activeId ?? -1,
+  ]);
 }
 
 // Writes are done one batch at a time, in order, so the running distance stays correct
@@ -153,6 +159,8 @@ export async function deleteTrip(id: number): Promise<void> {
   await db.runAsync('DELETE FROM legs WHERE trip_id = ?', [id]);
   await db.runAsync('DELETE FROM edits WHERE trip_id = ?', [id]);
   await db.runAsync('DELETE FROM modes WHERE trip_id = ?', [id]);
+  await db.runAsync('DELETE FROM leg_names WHERE trip_id = ?', [id]);
+  await db.runAsync('DELETE FROM hidden_legs WHERE trip_id = ?', [id]);
   await db.runAsync('DELETE FROM trips WHERE id = ?', [id]);
 }
 

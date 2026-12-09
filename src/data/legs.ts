@@ -7,16 +7,16 @@
  * worked out again.
  */
 import { analyze } from '../core/analyze';
-import { HOLD_ANALYZE, Segmentation, resolveMode, segment } from '../core/segment';
-import { Analysis, Edit, ModeOverride, Place, RawPoint, TripSettings } from '../core/types';
+import { HOLD_ANALYZE, Segmentation, findForLeg, resolveMode, segment } from '../core/segment';
+import { Analysis, Edit, HiddenLeg, LegName, ModeOverride, Place, RawPoint, TripSettings } from '../core/types';
 import { getDb, getMeta, setMeta } from './db';
-import { getEdits, getModes } from './edits';
+import { getEdits, getHidden, getModes, getNames } from './edits';
 import { listPlaces } from './places';
 import { getSettings } from './settings';
 import { getPoints, listTrips } from './trips';
 
 /** Bump this when the trip-splitting rules change, so old lists are redone once. */
-export const LEGS_VERSION = '2';
+export const LEGS_VERSION = '3';
 
 export interface LegRow {
   trip_id: number;
@@ -40,6 +40,10 @@ export interface LegRow {
   max_speed: number;
   /** A TravelMode, or 'still' when the recording never left one place. */
   mode: string;
+  /** The name you gave this trip, if any. */
+  name: string | null;
+  /** 1 if you deleted (hid) this trip. */
+  hidden: number;
 }
 
 export interface Loaded {
@@ -47,18 +51,22 @@ export interface Loaded {
   places: Place[];
   edits: Edit[];
   modes: ModeOverride[];
+  names: LegName[];
+  hidden: HiddenLeg[];
   settings: TripSettings;
 }
 
 export async function loadInputs(tripId: number): Promise<Loaded> {
-  const [points, places, edits, modes, settings] = await Promise.all([
+  const [points, places, edits, modes, names, hidden, settings] = await Promise.all([
     getPoints(tripId),
     listPlaces(),
     getEdits(tripId),
     getModes(tripId),
+    getNames(tripId),
+    getHidden(tripId),
     getSettings(),
   ]);
-  return { points, places, edits, modes, settings };
+  return { points, places, edits, modes, names, hidden, settings };
 }
 
 export function segmentInputs(x: Loaded): Segmentation {
@@ -101,6 +109,8 @@ function rowsFor(tripId: number, x: Loaded): LegRow[] {
         traffic_s: 0,
         max_speed: 0,
         mode: 'still',
+        name: null,
+        hidden: 0,
       },
     ];
   }
@@ -125,13 +135,15 @@ function rowsFor(tripId: number, x: Loaded): LegRow[] {
     traffic_s: l.trafficS,
     max_speed: l.maxSpeed,
     mode: resolveMode(l, x.modes, x.settings.vehicle),
+    name: findForLeg(x.names, l)?.name ?? null,
+    hidden: findForLeg(x.hidden, l) ? 1 : 0,
   }));
 }
 
 const COLS = [
   'trip_id', 'idx', 'depart_t', 'arrive_t', 'from_letter', 'from_name', 'to_letter', 'to_name',
   'from_lat', 'from_lon', 'to_lat', 'to_lon', 'distance_m', 'duration_s', 'moving_s',
-  'pause_count', 'pause_s', 'traffic_s', 'max_speed', 'mode',
+  'pause_count', 'pause_s', 'traffic_s', 'max_speed', 'mode', 'name', 'hidden',
 ] as const;
 
 /** Work out the trips of one recording again and store them. */
@@ -168,7 +180,14 @@ export async function ensureLegsUpToDate(): Promise<void> {
   await setMeta('legs_version', LEGS_VERSION);
 }
 
+/** Trips for the home list (deleted ones left out), newest first. */
 export async function listLegs(): Promise<LegRow[]> {
   const db = await getDb();
-  return db.getAllAsync<LegRow>('SELECT * FROM legs ORDER BY depart_t DESC, idx DESC');
+  return db.getAllAsync<LegRow>('SELECT * FROM legs WHERE hidden = 0 ORDER BY depart_t DESC, idx DESC');
+}
+
+/** Trips you deleted, newest first (for Setup › Deleted trips). */
+export async function listHiddenLegs(): Promise<LegRow[]> {
+  const db = await getDb();
+  return db.getAllAsync<LegRow>('SELECT * FROM legs WHERE hidden = 1 ORDER BY depart_t DESC, idx DESC');
 }

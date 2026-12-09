@@ -10,12 +10,14 @@ interface Props {
   /** This is the trip being recorded right now. */
   live: boolean;
   onPress: () => void;
+  /** Long-press: rename, join, split, delete. */
+  onLongPress?: () => void;
 }
 
 const place = (letter: string, name: string | null) => (name ? `${letter} ${name}` : letter);
 
 /** One trip in the list: when, from where to where, how far, how long. */
-export function LegItem({ leg, live, onPress }: Props) {
+export function LegItem({ leg, live, onPress, onLongPress }: Props) {
   const still = leg.mode === 'still';
   const route = still
     ? `Stayed at ${place(leg.from_letter, leg.from_name)} (no trip)`
@@ -30,15 +32,23 @@ export function LegItem({ leg, live, onPress }: Props) {
   return (
     <Pressable
       onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={400}
       android_ripple={{ color: 'rgba(255,255,255,0.08)' }}
       style={styles.row}
       accessibilityRole="button"
-      accessibilityLabel={`Trip ${route}`}
+      accessibilityLabel={`Trip ${leg.name ? leg.name + ', ' : ''}${route}`}
+      accessibilityHint="Long-press to rename, join, split or delete"
     >
       <View style={styles.left}>
         <Text style={styles.time}>
           {formatTime(leg.depart_t)} → {live ? 'now' : formatTime(leg.arrive_t)}
         </Text>
+        {leg.name ? (
+          <Text style={styles.name} numberOfLines={1}>
+            {leg.name}
+          </Text>
+        ) : null}
         <Text style={styles.route} numberOfLines={1}>
           {route}
         </Text>
@@ -69,6 +79,7 @@ const styles = StyleSheet.create({
   },
   left: { flex: 1, minWidth: 0, paddingRight: 10 },
   time: { color: C.text, fontSize: 16, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  name: { color: C.accent, fontSize: 14, fontWeight: '700', marginTop: 2 },
   route: { color: C.text, fontSize: 14, marginTop: 2 },
   sub: { color: C.muted, fontSize: 12, marginTop: 2 },
   right: { alignItems: 'flex-end' },

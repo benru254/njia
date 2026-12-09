@@ -146,6 +146,17 @@ export interface ModeOverride {
   mode: TravelMode;
 }
 
+/** A name you gave one trip ("Delivery to Ruiru"). Matched to the trip by its departure time. */
+export interface LegName {
+  t: number;
+  name: string;
+}
+
+/** A trip you deleted from the list. Its GPS points are kept, so it can be restored. */
+export interface HiddenLeg {
+  t: number;
+}
+
 export interface TripSettings {
   /** A stop this long (seconds) becomes a destination. */
   destMinS: number;
@@ -160,6 +171,8 @@ export interface TripExtras {
   places?: Place[];
   edits?: Edit[];
   modes?: ModeOverride[];
+  names?: LegName[];
+  hidden?: HiddenLeg[];
   settings?: Partial<TripSettings>;
   /** Which trip and moment to show first (used by the phone app). */
   view?: { focusT?: number | null; cursorT?: number | null };

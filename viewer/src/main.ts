@@ -30,6 +30,7 @@ import {
   HOLD_ANALYZE,
   Leg,
   Segmentation,
+  findForLeg,
   legIndexAt,
   resolveMode,
   segment,
@@ -43,6 +44,8 @@ import {
   Analysis,
   DEFAULT_SETTINGS,
   Edit,
+  HiddenLeg,
+  LegName,
   Gap,
   MODE_LABEL,
   ModeOverride,
@@ -85,6 +88,8 @@ let meta: TripMeta | null = null;
 let places: Place[] = [];
 let edits: Edit[] = [];
 let modes: ModeOverride[] = [];
+let names: LegName[] = [];
+let hiddenLegs: HiddenLeg[] = [];
 let settings: TripSettings = { ...DEFAULT_SETTINGS };
 let base: Analysis | null = null;
 let seg: Segmentation | null = null;
@@ -147,6 +152,8 @@ $('legend').innerHTML =
 // ---------------------------------------------------------------- small helpers
 const currentLeg = (): Leg | null => (seg && focus >= 0 ? seg.legs[focus] ?? null : null);
 const modeOf = (l: Leg): TravelMode => resolveMode(l, modes, settings.vehicle);
+const nameOf = (l: Leg): string | null => findForLeg(names, l)?.name ?? null;
+const isHidden = (l: Leg): boolean => !!findForLeg(hiddenLegs, l);
 const endpointOf = (d: Dwell): Endpoint | undefined => seg?.endpoints.find((e) => e.dwell === d);
 
 /** The time shown for an endpoint: when you left it if a trip starts there, else when you arrived. */
@@ -179,6 +186,8 @@ function load(m: TripMeta, points: RawPoint[], x: TripExtras = {}) {
   places = x.places ?? [];
   edits = x.edits ?? [];
   modes = x.modes ?? [];
+  names = x.names ?? [];
+  hiddenLegs = x.hidden ?? [];
   settings = { ...DEFAULT_SETTINGS, ...(x.settings ?? {}) };
   pause();
   base = analyze(raw, HOLD_ANALYZE);
@@ -387,8 +396,10 @@ function renderBar() {
   const legs = seg?.legs ?? [];
   const l = currentLeg();
   if (l) {
-    $('leg-main').textContent = `Trip ${focus + 1} of ${legs.length} · ${l.from.letter} → ${l.to.letter}`;
-    $('leg-sub').textContent = `${l.from.label} → ${l.to.label}`;
+    $('leg-main').textContent =
+      `Trip ${focus + 1} of ${legs.length} · ${l.from.letter} → ${l.to.letter}` + (isHidden(l) ? ' (deleted)' : '');
+    const nm = nameOf(l);
+    $('leg-sub').textContent = (nm ? nm + ' · ' : '') + `${l.from.label} → ${l.to.label}`;
   } else {
     $('leg-main').textContent = legs.length ? `All trips (${legs.length})` : 'No trips: stayed in one place';
     $('leg-sub').textContent = base && base.points.length ? formatDate(base.stats.startTime) : '';
@@ -576,11 +587,14 @@ function tripsTab(): string {
     legs
       .map((l, i) => {
         const mode = modeOf(l);
+        const nm = nameOf(l);
+        const del = isHidden(l) ? ' <i>(deleted)</i>' : '';
         return (
           `<div class="ev${i === focus ? ' on' : ''}" data-leg="${i}"><div class="ev-main"><span class="badge">${i + 1}</span>` +
-          `<span class="what"><div>${l.from.letter} ${esc(clip(l.from.label, 16))} → ${l.to.letter} ${esc(
-            clip(l.to.label, 16)
-          )}</div>` +
+          (nm ? `<span class="what"><div><b>${esc(clip(nm, 34))}</b>${del}</div>` : `<span class="what">`) +
+          `<div>${l.from.letter} ${esc(clip(l.from.label, 16))} → ${l.to.letter} ${esc(clip(l.to.label, 16))}${
+            nm ? '' : del
+          }</div>` +
           `<div>${formatTime(l.departT)} – ${formatTime(l.arriveT)} · ${formatDistance(l.distanceM)} · ${MODE_LABEL[mode]}</div></span>` +
           `<span class="dur">${formatDurationShort(l.durationS)}</span></div></div>`
         );
@@ -625,7 +639,7 @@ function saveKml() {
     return;
   }
   const title = meta?.name || `Njia ${formatDate(base.stats.startTime)}`;
-  const kml = buildKml(base, seg, { title, modes, vehicle: settings.vehicle });
+  const kml = buildKml(base, seg, { title, modes, vehicle: settings.vehicle, names, hidden: hiddenLegs });
   const blob = new Blob([kml], { type: 'application/vnd.google-earth.kml+xml' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);

@@ -6,11 +6,11 @@ import { NjiaTracker, TrackerEvent } from '../../modules/njia-tracker';
 import { formatDate, formatTime } from '../core/format';
 import { DEST_MIN_CHOICES } from '../core/segment';
 import { DEFAULT_SETTINGS, MODE_LABEL, Place, TravelMode, TripSettings } from '../core/types';
-import { rebuildAllLegs } from '../data/legs';
-import { RecordMode, getRecordMode } from '../data/mode';
+import { LegRow, listHiddenLegs, rebuildAllLegs } from '../data/legs';
+import { restoreLeg } from '../data/legEdit';
+import { isPaused } from '../data/mode';
 import { deletePlace, listPlaces } from '../data/places';
 import { getSettings, setDestMinS, setVehicle } from '../data/settings';
-import { getActiveTripId } from '../data/trips';
 import { C, S } from '../theme';
 import {
   SetupStatus,
@@ -20,15 +20,16 @@ import {
   requestLocation,
   requestNotifications,
   requestBackgroundLocation,
+  requestMotion,
   openNotificationSettings,
   canHideNotification,
 } from '../tracking/permissions';
 import {
   INTERVAL_CHOICES,
-  applySettings,
-  disableAlwaysOn,
-  enableAlwaysOn,
   getIntervalS,
+  pauseRecording,
+  refreshRecorder,
+  resumeRecording,
   setIntervalS,
 } from '../tracking/recorder';
 
@@ -76,10 +77,10 @@ interface StepProps {
   onPress: () => void;
 }
 
-function Step({ ok, title, why, action, onPress }: StepProps) {
+function Step({ ok, title, why, action, onPress, optional }: StepProps & { optional?: boolean }) {
   return (
-    <View style={styles.step}>
-      <View style={[styles.mark, { backgroundColor: ok ? C.go : C.warn }]}>
+    <View style={[styles.step, !ok && !optional && styles.stepBad]}>
+      <View style={[styles.mark, { backgroundColor: ok ? C.go : optional ? C.warn : C.stop }]}>
         <Text style={styles.markText}>{ok ? '✓' : '!'}</Text>
       </View>
       <View style={styles.stepBody}>
@@ -95,20 +96,20 @@ export function SetupScreen({ onBack }: Props) {
   const insets = useSafeAreaInsets();
   const [status, setStatus] = useState<SetupStatus | null>(null);
   const [interval, setIntervalState] = useState(3);
-  const [recording, setRecording] = useState(false);
   const [trip, setTrip] = useState<TripSettings>(DEFAULT_SETTINGS);
   const [places, setPlaces] = useState<Place[]>([]);
   const [working, setWorking] = useState<string | null>(null);
-  const [mode, setMode] = useState<RecordMode>('manual');
+  const [paused, setPausedState] = useState(false);
   const [events, setEvents] = useState<TrackerEvent[]>([]);
   const [modeBusy, setModeBusy] = useState(false);
+  const [hidden, setHidden] = useState<LegRow[]>([]);
 
   const refresh = useCallback(async () => {
-    setMode(await getRecordMode());
+    setPausedState(await isPaused());
+    setHidden(await listHiddenLegs());
     if (NjiaTracker) setEvents(await NjiaTracker.getEvents(30).catch(() => []));
     setStatus(await getSetupStatus());
     setIntervalState(await getIntervalS());
-    setRecording((await getActiveTripId()) != null);
     setTrip(await getSettings());
     setPlaces(await listPlaces());
   }, []);
@@ -142,25 +143,12 @@ export function SetupScreen({ onBack }: Props) {
     return () => sub.remove();
   }, [refresh]);
 
-  const chooseMode = async (m: RecordMode) => {
-    if (modeBusy || m === mode) return;
+  const choosePaused = async (p: boolean) => {
+    if (modeBusy || p === paused) return;
     setModeBusy(true);
     try {
-      if (m === 'always') {
-        const st = await getSetupStatus();
-        if (!st.background) {
-          await requestBackgroundLocation();
-          if (!(await getSetupStatus()).background) {
-            throw new Error(
-              'Always on needs location "Allow all the time". On the page that opened, choose "Allow all the time", ' +
-                'then come back and choose Always on again.'
-            );
-          }
-        }
-        await enableAlwaysOn();
-      } else {
-        await disableAlwaysOn();
-      }
+      if (p) await pauseRecording();
+      else await resumeRecording();
     } catch (err) {
       Alert.alert('Not changed', String((err as Error)?.message || err));
     }
@@ -168,12 +156,17 @@ export function SetupScreen({ onBack }: Props) {
     refresh();
   };
 
+  const restore = (l: LegRow) =>
+    redo('Bringing the trip back…', () => restoreLeg(l.trip_id, l.depart_t));
+
   const run = (fn: () => Promise<void>) => async () => {
     try {
       await fn();
     } catch {
       /* the user closed the pop-up */
     }
+    // A permission may have just been allowed: restart the recorder so it uses it at once.
+    await refreshRecorder('permission changed in Setup');
     refresh();
   };
 
@@ -187,7 +180,12 @@ export function SetupScreen({ onBack }: Props) {
       </View>
 
       <ScrollView contentContainerStyle={{ padding: S.pad, paddingBottom: insets.bottom + 32 }}>
-        <Text style={styles.section}>How recording starts</Text>
+        <Text style={styles.section}>Recording</Text>
+        <Text style={styles.intro}>
+          Njia records all the time, all day, every day, at full GPS accuracy. It starts again by itself after the
+          phone restarts, after the battery dies and is charged, and when you start moving. Each day is one recording,
+          cut into trips; a trip that crosses midnight stays whole.
+        </Text>
         {modeBusy ? (
           <View style={styles.working}>
             <ActivityIndicator color={C.accent} />
@@ -195,22 +193,22 @@ export function SetupScreen({ onBack }: Props) {
           </View>
         ) : null}
         <Choice
-          on={mode === 'always'}
-          label="Always on"
-          hint="Records by itself all day, every day, also after the phone restarts. No Start or Stop. GPS stays on at full accuracy. Each day is one recording, cut into trips."
-          onPress={() => chooseMode('always')}
+          on={!paused}
+          label="Recording"
+          hint="Normal. Nothing to start or stop."
+          onPress={() => choosePaused(false)}
         />
         <Choice
-          on={mode === 'manual'}
-          label="Manual"
-          hint="Records only between Start recording and Stop."
-          onPress={() => chooseMode('manual')}
+          on={paused}
+          label="Paused"
+          hint="Records nothing until you choose Recording again. Use only when you do not want a trip recorded."
+          onPress={() => choosePaused(true)}
         />
 
-        <Text style={[styles.section, { marginTop: 28 }]}>Make recording reliable</Text>
+        <Text style={[styles.section, { marginTop: 28 }]}>Never miss a trip</Text>
         <Text style={styles.intro}>
-          Android tries to save battery by stopping apps when the screen is off. These four steps tell it to leave
-          Njia alone while a trip is being recorded.
+          Every red step is a way Android can stop Njia or keep it from starting again, and a trip goes missing. Do
+          them all once.
         </Text>
 
         {status ? (
@@ -221,44 +219,50 @@ export function SetupScreen({ onBack }: Props) {
               why={
                 status.location && !status.precise
                   ? 'Location is set to "Approximate", which can be wrong by kilometres. Change it to "Precise".'
-                  : 'Choose "While using the app" and keep "Precise" switched on.'
+                  : 'Allow location and keep "Precise" switched on.'
               }
               action="Allow location"
               onPress={run(requestLocation)}
             />
-            {mode === 'always' ? (
-              <Step
-                ok={status.background}
-                title="1b. Location: Allow all the time"
-                why="Needed for Always on: lets the recorder start again by itself after the phone restarts or the battery dies."
-                action="Allow all the time"
-                onPress={run(requestBackgroundLocation)}
-              />
-            ) : null}
+            <Step
+              ok={status.background}
+              title="2. Location: Allow all the time"
+              why="Without it Njia cannot start again by itself after the phone restarts or the battery dies; that is how a whole trip goes missing. On the page that opens, choose “Allow all the time”."
+              action="Allow all the time"
+              onPress={run(requestBackgroundLocation)}
+            />
             <Step
               ok={status.gpsOn}
-              title="2. Switch Location (GPS) on"
+              title="3. Switch Location (GPS) on"
               why="The phone's Location switch must be on. It works without internet."
               action="Switch on"
               onPress={run(requestGpsOn)}
             />
             <Step
+              ok={status.batteryFree}
+              title="4. Remove battery limits"
+              why="Without it, many phones stop the recorder after a few minutes with the screen off, and block it from starting again."
+              action="Remove limits"
+              onPress={run(requestBatteryFree)}
+            />
+            <Step
+              ok={status.motion}
+              title="5. Allow Physical activity"
+              why="Lets Android wake Njia the moment you start walking, riding or driving, if the recorder was stopped."
+              action="Allow physical activity"
+              onPress={run(requestMotion)}
+            />
+            <Step
               ok={status.notifications}
-              title="3. Allow notifications"
+              optional
+              title="6. Notifications (optional)"
               why={
-                mode === 'always' && canHideNotification
-                  ? 'Optional with Always on: you may hide the notice instead (see “Hide the notification” below).'
-                  : 'Shows the “Njia is recording” notice, so you always know when you are being recorded.'
+                canHideNotification
+                  ? 'Optional: you may leave them off to hide the notice (see “Hide the notification” below). Error messages then do not show either.'
+                  : 'Shows the quiet “GPS on” notice.'
               }
               action="Allow notifications"
               onPress={run(requestNotifications)}
-            />
-            <Step
-              ok={status.batteryFree}
-              title="4. Remove battery limits"
-              why="The most important step. Without it, many phones stop the recording after a few minutes with the screen off."
-              action="Remove limits"
-              onPress={run(requestBatteryFree)}
             />
           </>
         ) : (
@@ -266,9 +270,10 @@ export function SetupScreen({ onBack }: Props) {
         )}
 
         <View style={styles.tip}>
-          <Text style={styles.tipTitle}>Tecno, Infinix, itel, Xiaomi, Oppo, Vivo, Huawei</Text>
+          <Text style={styles.tipTitle}>7. Auto-start (Tecno, Infinix, itel, Xiaomi, Oppo, Vivo, Huawei)</Text>
           <Text style={styles.tipBody}>
-            These brands have an extra battery manager. If a trip shows long “No data” parts, also do this once:{'\n'}
+            These brands have their own battery manager that blocks apps from starting by themselves, even when every
+            step above is green. Njia cannot see this setting, so do it once by hand:{'\n'}
             • Open recent apps, long-press Njia and choose Lock.{'\n'}
             • In Settings › Apps › Njia, allow Auto-start (or “Auto-launch”).{'\n'}
             • In Settings › Battery, set Njia to “No restrictions”.
@@ -355,7 +360,7 @@ export function SetupScreen({ onBack }: Props) {
         ))}
 
         <Text style={[styles.section, { marginTop: 28 }]}>How often to record a point</Text>
-        {recording ? <Text style={styles.intro}>A change here applies from your next trip.</Text> : null}
+        <Text style={styles.intro}>A change here applies at once.</Text>
         {INTERVAL_CHOICES.map((c) => (
           <Choice
             key={c.seconds}
@@ -367,6 +372,21 @@ export function SetupScreen({ onBack }: Props) {
               await setIntervalS(c.seconds);
             }}
           />
+        ))}
+
+        <Text style={[styles.section, { marginTop: 28 }]}>Deleted trips</Text>
+        <Text style={styles.intro}>
+          {hidden.length
+            ? 'Trips you deleted from the list. Their GPS points are kept; Restore puts a trip back.'
+            : 'None. To delete a trip, long-press it in the trip list. Its GPS points are kept and it can be restored here.'}
+        </Text>
+        {hidden.map((l) => (
+          <View key={`${l.trip_id}-${l.idx}`} style={styles.placeRow}>
+            <Text style={styles.placeName} numberOfLines={2}>
+              {formatDate(l.depart_t).slice(0, 10)} {formatTime(l.depart_t)} · {l.name ? l.name : `${l.from_letter} → ${l.to_letter}`}
+            </Text>
+            <Btn label="Restore" onPress={() => restore(l)} disabled={!!working} style={styles.placeBtn} />
+          </View>
         ))}
 
         <Text style={[styles.section, { marginTop: 28 }]}>Good to know</Text>
@@ -407,6 +427,7 @@ const styles = StyleSheet.create({
   title: { color: C.text, fontSize: 18, fontWeight: '700', marginLeft: 4 },
   section: { color: C.text, fontSize: 17, fontWeight: '700' },
   intro: { color: C.muted, fontSize: 14, lineHeight: 21, marginTop: 6 },
+  stepBad: { borderColor: C.stop },
   step: {
     flexDirection: 'row',
     marginTop: 14,

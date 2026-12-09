@@ -17,14 +17,19 @@ export interface SetupStatus {
   notifications: boolean;
   /** Android will NOT put this app to sleep to save battery. */
   batteryFree: boolean;
-  /** Location "Allow all the time" (needed for Always on). */
+  /** Location "Allow all the time": lets the recorder start again by itself. */
   background: boolean;
+  /** "Physical activity": lets the recorder start again the moment you start moving. */
+  motion: boolean;
 }
 
 const needsNotificationPermission = Platform.OS === 'android' && Number(Platform.Version) >= 33;
+/** Android 10 and newer ask for "Physical activity"; older versions allow it at install. */
+const needsMotionPermission = Platform.OS === 'android' && Number(Platform.Version) >= 29;
+const MOTION = PermissionsAndroid.PERMISSIONS.ACTIVITY_RECOGNITION;
 
 export async function getSetupStatus(): Promise<SetupStatus> {
-  const [perm, bg, gpsOn, notifications, optimised] = await Promise.all([
+  const [perm, bg, gpsOn, notifications, optimised, motion] = await Promise.all([
     Location.getForegroundPermissionsAsync().catch(() => null),
     Location.getBackgroundPermissionsAsync().catch(() => null),
     Location.hasServicesEnabledAsync().catch(() => false),
@@ -34,6 +39,7 @@ export async function getSetupStatus(): Promise<SetupStatus> {
     Platform.OS === 'android'
       ? Battery.isBatteryOptimizationEnabledAsync().catch(() => true)
       : Promise.resolve(false),
+    needsMotionPermission ? PermissionsAndroid.check(MOTION).catch(() => false) : Promise.resolve(true),
   ]);
   return {
     location: !!perm?.granted,
@@ -42,12 +48,38 @@ export async function getSetupStatus(): Promise<SetupStatus> {
     notifications,
     batteryFree: !optimised,
     background: !!bg?.granted,
+    motion,
   };
 }
 
-/** Everything needed for reliable recording. Always on also needs "Allow all the time". */
-export const isReady = (s: SetupStatus, always = false) =>
-  s.location && s.precise && s.gpsOn && s.batteryFree && (!always || s.background);
+/** Everything needed so no trip is ever missed. Notifications are optional. */
+export const isReady = (s: SetupStatus) =>
+  s.location && s.precise && s.gpsOn && s.batteryFree && s.background && s.motion;
+
+/** Ask for "Physical activity" (motion), so the recorder restarts when you start moving. */
+export async function requestMotion(): Promise<void> {
+  if (!needsMotionPermission) return;
+  const res = await PermissionsAndroid.request(MOTION);
+  if (res === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) await Linking.openSettings();
+}
+
+/**
+ * First start: ask for everything in order. Location -> Allow all the time ->
+ * notifications -> Physical activity. Stops early only if location itself is refused.
+ * Returns the status afterwards.
+ */
+export async function requestAll(): Promise<SetupStatus> {
+  let s = await getSetupStatus();
+  if (!s.location) {
+    await requestLocation();
+    s = await getSetupStatus();
+    if (!s.location) return s;
+  }
+  if (!s.background) await requestBackgroundLocation().catch(() => undefined);
+  if (!s.notifications) await requestNotifications().catch(() => undefined);
+  if (!s.motion) await requestMotion().catch(() => undefined);
+  return getSetupStatus();
+}
 
 /**
  * Ask for location "Allow all the time". Android shows its settings page for this;

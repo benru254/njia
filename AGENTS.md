@@ -16,6 +16,10 @@ Install packages with `npx expo install <package>` so versions match the SDK.
 
 ## What must not be broken
 
+- **Always on only.** The owner removed Manual mode (1.0.6). Do not add Start/Stop recording back; the only switch is Pause in Setup. Missing data is the worst bug in this app: anything that can stop the recorder or keep it from restarting must show as a red step in Setup.
+- **Ask the owner before any major change to the app** (he asked for this). Explain the change and the choices in plain words first.
+- **A day's recording is never cut in the middle of a trip.** `src/core/daycut.ts` decides where it ends; test it in `tests/daycut.test.ts`.
+- **Delete = hide.** Deleting a trip from the list stores it in `hidden_legs`; GPS points are never deleted by it.
 - **GPS stays on at full accuracy while recording.** The owner chose accuracy over battery: do not add GPS-off or low-power modes again (1.0.3 tried it and produced straight-line jumps).
 - **Recording is done by the native recorder in `modules/njia-tracker/` (Kotlin).** It writes points to its own file `njia-buffer.db`; ONLY that Kotlin code may open that file (two SQLite libraries on one file can corrupt it). The app imports points through `src/data/importer.ts`.
 - **`index.ts` imports `./src/tracking/task` first.** That is the old Expo location task (version 1.0.2 and older); it stays defined so phones updated from old versions can switch it off cleanly. Do not reorder.

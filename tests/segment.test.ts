@@ -268,3 +268,20 @@ describe('jumps over missing data (the 1.0.3 GPS-off problem)', () => {
     expect(seg.legs.every((l) => l.avgMovingSpeed * 3.6 < 60)).toBe(true);
   });
 });
+
+describe('trip names and deleted trips', () => {
+  it('follow the trip by its departure time, and can be undone', async () => {
+    const { findForLeg, withHidden, withLegName } = await import('../src/core/segment');
+    const { seg } = run(deliveryDay());
+    const l = seg.legs[1];
+    let names = withLegName([], l.departT + 30_000, 'Delivery to Ruiru');
+    expect(findForLeg(names, l)?.name).toBe('Delivery to Ruiru');
+    expect(findForLeg(names, seg.legs[0])).toBeNull();
+    names = withLegName(names, l.departT, '  ');
+    expect(names).toHaveLength(0);
+    let hidden = withHidden([], l.departT, true);
+    expect(findForLeg(hidden, l)).not.toBeNull();
+    hidden = withHidden(hidden, l.departT, false);
+    expect(hidden).toHaveLength(0);
+  });
+});

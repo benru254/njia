@@ -9,9 +9,9 @@
  * and every destination as a named pin with arrival, departure and time stayed.
  */
 import { formatDate, formatDistance, formatDuration, formatDurationShort, formatSpeed, formatTime } from './format';
-import { Segmentation, resolveMode } from './segment';
+import { Segmentation, findForLeg, resolveMode } from './segment';
 import { simplifyIndexes } from './simplify';
-import { Analysis, MODE_LABEL, ModeOverride, TravelMode } from './types';
+import { Analysis, HiddenLeg, LegName, MODE_LABEL, ModeOverride, TravelMode } from './types';
 
 /** Trip line colours, as KML wants them: aabbggrr. */
 const COLORS = ['ff2080ff', 'ff30b030', 'ff1fb0ff', 'ffd060c0', 'ff3040e0', 'ffc0a020', 'ff8060ff', 'ff60c0c0'];
@@ -24,6 +24,9 @@ export interface KmlOptions {
   title: string;
   modes?: ModeOverride[];
   vehicle?: TravelMode;
+  names?: LegName[];
+  /** Deleted trips are left out. */
+  hidden?: HiddenLeg[];
   /** Drop path points closer than this to the line between their neighbours (metres). */
   toleranceM?: number;
 }
@@ -60,8 +63,10 @@ export function buildKml(a: Analysis, seg: Segmentation, o: KmlOptions): string 
     out.push(lineKml('Recording', '', 0, pts.map((p) => [p.lat, p.lon] as [number, number]), tol));
   }
   seg.legs.forEach((l, i) => {
+    if (findForLeg(o.hidden, l)) return;
     const mode = resolveMode(l, o.modes ?? [], vehicle);
-    const name = `Trip ${i + 1}: ${l.from.letter} ${l.from.label} → ${l.to.letter} ${l.to.label}`;
+    const given = findForLeg(o.names, l)?.name;
+    const name = `Trip ${i + 1}: ${given ? given + ' · ' : ''}${l.from.letter} ${l.from.label} → ${l.to.letter} ${l.to.label}`;
     const desc =
       `${formatTime(l.departT)} – ${formatTime(l.arriveT)} (${formatDuration(l.durationS)})\n` +
       `${formatDistance(l.distanceM)} · ${MODE_LABEL[mode]}\n` +

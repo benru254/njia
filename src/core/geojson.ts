@@ -6,9 +6,9 @@
  *   - Google Earth / Google My Maps / QGIS (they read these features).
  */
 import { formatDistance, formatDuration, formatDurationShort, formatSpeed, formatTime } from './format';
-import { Segmentation, resolveMode } from './segment';
+import { Segmentation, findForLeg, resolveMode } from './segment';
 import { simplifyIndexes } from './simplify';
-import { Analysis, MODE_LABEL, ModeOverride, TravelMode } from './types';
+import { Analysis, HiddenLeg, LegName, MODE_LABEL, ModeOverride, TravelMode } from './types';
 
 export interface GeoFeature {
   type: 'Feature';
@@ -21,7 +21,7 @@ const r6 = (n: number) => Number(n.toFixed(6));
 export function buildGeoFeatures(
   a: Analysis,
   seg: Segmentation,
-  o: { modes?: ModeOverride[]; vehicle?: TravelMode; toleranceM?: number } = {}
+  o: { modes?: ModeOverride[]; vehicle?: TravelMode; toleranceM?: number; names?: LegName[]; hidden?: HiddenLeg[] } = {}
 ): GeoFeature[] {
   const pts = a.points;
   const out: GeoFeature[] = [];
@@ -46,11 +46,13 @@ export function buildGeoFeatures(
   }
 
   seg.legs.forEach((l, i) => {
+    if (findForLeg(o.hidden, l)) return;
     const mode = resolveMode(l, o.modes ?? [], o.vehicle ?? 'motorbike');
+    const given = findForLeg(o.names, l)?.name;
     out.push({
       type: 'Feature',
       properties: {
-        name: `Trip ${i + 1}: ${l.from.letter} ${l.from.label} → ${l.to.letter} ${l.to.label}`,
+        name: `Trip ${i + 1}: ${given ? given + ' · ' : ''}${l.from.letter} ${l.from.label} → ${l.to.letter} ${l.to.label}`,
         description:
           `${formatTime(l.departT)} – ${formatTime(l.arriveT)} (${formatDuration(l.durationS)}), ` +
           `${formatDistance(l.distanceM)}, ${MODE_LABEL[mode]}, average ${formatSpeed(l.avgMovingSpeed)}, ` +

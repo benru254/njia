@@ -121,6 +121,21 @@ async function open(): Promise<SQLite.SQLiteDatabase> {
       PRIMARY KEY (trip_id, idx)
     );
     CREATE INDEX IF NOT EXISTS idx_legs_depart ON legs (depart_t);
+
+    -- Names you gave single trips, and trips you deleted (hidden, points kept).
+    CREATE TABLE IF NOT EXISTS leg_names (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      trip_id INTEGER NOT NULL,
+      t INTEGER NOT NULL,
+      name TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_leg_names_trip ON leg_names (trip_id);
+    CREATE TABLE IF NOT EXISTS hidden_legs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      trip_id INTEGER NOT NULL,
+      t INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_hidden_legs_trip ON hidden_legs (trip_id);
   `);
   // Reserved for the next part (Wi-Fi upload): remembers what was already sent.
   await ensureColumn(db, 'trips', 'synced_at', 'INTEGER');
@@ -128,6 +143,9 @@ async function open(): Promise<SQLite.SQLiteDatabase> {
   await ensureColumn(db, 'trips', 'auto_day', 'TEXT');
   // Where a point came from: 0 GPS, 1 "still here" check with GPS off, 2 wake-up reading.
   await ensureColumn(db, 'points', 'src', 'INTEGER');
+  // Trip list cache: the trip's name, and whether you deleted (hid) it.
+  await ensureColumn(db, 'legs', 'name', 'TEXT');
+  await ensureColumn(db, 'legs', 'hidden', 'INTEGER NOT NULL DEFAULT 0');
   try {
     // Importing the same point twice (after a crash) must not create a duplicate.
     await db.execAsync('CREATE UNIQUE INDEX IF NOT EXISTS idx_points_trip_t_unique ON points (trip_id, t)');

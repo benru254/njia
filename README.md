@@ -28,19 +28,29 @@ To update later: download the newer `.apk` and install it over the old one. Your
 
 ## 2. Record
 
-**Always on (recommended):** Setup › How recording starts › **Always on**. Allow location **"Allow all the time"** when asked.
-Njia then records by itself, every day, also after the phone restarts or the battery dies. There is no Start or Stop:
-open the app any time to see your trips. Each day is one recording, cut into trips.
+Njia records **all the time**. There is no Start or Stop (Manual mode was removed in 1.0.6).
+Open the app once, tap **Start recording**, and allow everything Android asks, in this order:
+**Location** → **Allow all the time** → **Notifications** (optional) → **Physical activity**.
+Then open **Setup** and make every step green, including **Remove battery limits**, and on Tecno / Infinix / itel /
+Xiaomi / Oppo / Vivo / Huawei also **Auto-start** (Njia cannot check that one, so do it by hand).
 
-**Manual:** tap **Start recording**, then **Stop and save**.
+Each day is one recording, cut into trips. **A trip that crosses midnight stays whole**: the new day's recording starts
+when you stop somewhere for 5+ minutes after midnight (or after an hour with no data, or at noon at the latest).
+
+**Pause:** Setup › Recording › **Paused** records nothing until you choose **Recording** again.
 
 GPS stays on at full accuracy the whole time it records, moving or not. Accurate data comes before battery life.
 (Version 1.0.3 switched GPS off when you were still; on the road that caused straight-line jumps and impossible
 speeds, so it was removed in 1.0.4.)
 
 How it keeps your data: every GPS point is written to storage the moment it arrives, so a dead battery loses at most
-the point being written. The recorder runs on its own (it does not need the app open) and is restarted after a phone
-restart, after an app update, and by a 15-minute watchdog if a battery manager stopped it.
+the point being written. The recorder runs on its own (it does not need the app open) and is started again:
+- after a phone restart or a dead battery (needs **Allow all the time** and no battery limits)
+- **the moment you start walking, riding or driving** (Android's motion detection; needs **Physical activity**)
+- after an app update
+- by a 15-minute watchdog, if a battery manager stopped it.
+
+Setup › Recorder diary shows every stop and restart, with the reason.
 
 **Hiding the notification:** Android 13 and newer: Setup › Hide the notification › turn off notifications for Njia.
 Recording continues. On Android 12 and older it cannot be hidden fully; it is set to the quietest level.
@@ -97,6 +107,10 @@ Google does not let other apps add to its Timeline, so these are the two ways:
 
 The viewer also opens `.gpx` files from other GPS apps. Nothing is uploaded: the file stays on your computer.
 
+**From the trip list (long-press a trip):** **Rename** (e.g. "Delivery to Shop 2"), **Join with next trip**,
+**Split…** (opens the map at that trip; drag the chart to the moment and tap Split), **Delete**.
+Delete only hides the trip from the list, totals and exports; its GPS points are kept and Setup › **Deleted trips** › **Restore** brings it back.
+
 **Share GPX** makes a standard file for other map apps. Open it in **Organic Maps** to see the path on a fully offline street map.
 
 ## 7. What to expect (honest limits)
@@ -104,9 +118,9 @@ The viewer also opens `.gpx` files from other GPS apps. Nothing is uploaded: the
 | | |
 |---|---|
 | Accuracy | About 3–5 m under open sky. 10–30 m between tall buildings, inside vehicles or indoors. |
-| Battery | GPS is on all the time while recording. On Always on it is one of the biggest battery users on the phone: keep a charger at home and the office. |
+| Battery | GPS is on all the time. It is one of the biggest battery users on the phone: keep a charger at home and the office. |
 | Old 1.0.3 days | Recordings made with 1.0.3 keep their straight-line jumps (the data was never recorded). They now show as "No data" with a jump distance, and no longer give fake speeds. |
-| Phone switched off | Nothing can record while the phone is off. After it restarts, Njia continues by itself once the phone is unlocked the first time. |
+| Phone switched off | Nothing can record while the phone is off or the battery is dead. When the phone is on again, Njia continues by itself once the phone is unlocked the first time (or as soon as you move), if every Setup step is green. |
 | Street map background | Needs internet the first time you view an area. The path, speeds and stops never need internet. |
 | Phones that kill apps | Tecno, Infinix, itel, Xiaomi, Oppo, Vivo and Huawei need the extra steps shown in Setup. |
 | Privacy | Trips never leave the phone unless you tap a Share button. |
@@ -123,6 +137,8 @@ The viewer also opens `.gpx` files from other GPS apps. Nothing is uploaded: the
 
 - Part 3: Always on (no Start / Stop), restart after phone restart, data saved on every point, hideable notification, Google Earth / My Maps export, trips in Google Maps
 - 1.0.4: GPS-off battery saving removed (accuracy first); jumps over missing data no longer count as speed
+- 1.0.5: Google Earth import fixed (exports KML / GeoJSON)
+- 1.0.6: always on only (Manual removed, Pause in Setup); restart when you start moving; red Setup steps for everything that can lose a trip; trips across midnight stay whole; long-press a trip to rename, join, split or delete (hide)
 
 **Not built yet (ideas)**
 - Automatic upload when the phone is on Wi-Fi, to your PC and to a cloud database
@@ -147,7 +163,8 @@ App.tsx, index.ts      app entry (index.ts registers the background GPS job firs
 src/core/              pure logic: filtering, stops, cutting a day into trips (segment.ts), GPX. No phone code. Tested.
 src/data/              the on-phone database and file export
 modules/njia-tracker/  the native recorder (Kotlin): runs without the app, full-accuracy GPS, restart after reboot
-src/data/importer.ts   moves points from the recorder into recordings (one per day in Always on)
+src/data/importer.ts   moves points from the recorder into recordings (one per day; src/core/daycut.ts decides where a day ends)
+src/data/legEdit.ts    rename / join / delete (hide) / restore one trip from the trip list
 src/tracking/          switching recording on/off, Android permissions
 src/screens/           Home, Trip, Setup
 src/components/        small reusable pieces

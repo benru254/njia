@@ -102,6 +102,9 @@ class TrackerService : Service() {
         running = true
         startedAt = System.currentTimeMillis()
         store.event("start", why)
+        // Keep the restart paths armed for as long as recording is on.
+        RestartReceiver.scheduleWatchdog(this)
+        MotionWatch.register(this)
       } else if (reload) {
         store.event("settings", why)
       }

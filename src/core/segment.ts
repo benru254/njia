@@ -17,7 +17,7 @@
  */
 import { topSpeed } from './analyze';
 import { distanceM } from './geo';
-import { Analysis, Edit, ModeOverride, Place, TrackPoint, TravelMode } from './types';
+import { Analysis, Edit, HiddenLeg, LegName, ModeOverride, Place, TrackPoint, TravelMode } from './types';
 
 export interface SegmentOptions {
   /** Stay this long (s) anywhere and it is a destination. */
@@ -243,6 +243,26 @@ export function withPlace(places: Place[], name: string, lat: number, lon: numbe
 /** Set how one trip (identified by its departure time) was travelled. */
 export function withMode(modes: ModeOverride[], t: number, mode: TravelMode): ModeOverride[] {
   return [...modes.filter((m) => Math.abs(m.t - t) > MODE_MATCH_MS), { t: Math.round(t), mode }];
+}
+
+/** The entry (name, hidden mark, ...) that belongs to this trip, matched by departure time. */
+export function findForLeg<T extends { t: number }>(list: T[] | undefined, leg: Leg): T | null {
+  let found: T | null = null;
+  for (const x of list ?? []) if (Math.abs(x.t - leg.departT) <= MODE_MATCH_MS) found = x;
+  return found;
+}
+
+/** Give one trip a name (an empty name removes it). */
+export function withLegName(names: LegName[], t: number, name: string): LegName[] {
+  const keep = names.filter((n) => Math.abs(n.t - t) > MODE_MATCH_MS);
+  const clean = name.trim().slice(0, 60);
+  return clean ? [...keep, { t: Math.round(t), name: clean }] : keep;
+}
+
+/** Delete (hide) a trip, or bring it back. */
+export function withHidden(hidden: HiddenLeg[], t: number, hide: boolean): HiddenLeg[] {
+  const keep = hidden.filter((h) => Math.abs(h.t - t) > MODE_MATCH_MS);
+  return hide ? [...keep, { t: Math.round(t) }] : keep;
 }
 
 /** How this trip was travelled: your choice if you made one, else walking or your usual vehicle. */

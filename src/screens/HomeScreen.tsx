@@ -3,16 +3,16 @@ import { Alert, AppState, Pressable, SectionList, StyleSheet, Text, View } from 
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NjiaTracker, TrackerStatus } from '../../modules/njia-tracker';
 import { AlwaysCard } from '../components/AlwaysCard';
+import { LegActions } from '../components/LegActions';
 import { LegItem } from '../components/LegItem';
-import { RecordCard } from '../components/RecordCard';
 import { formatDate, formatDistance } from '../core/format';
 import { importBuffer } from '../data/importer';
 import { LegRow, ensureLegsUpToDate, listLegs, rebuildLegs } from '../data/legs';
-import { RecordMode, getRecordMode } from '../data/mode';
+import { isPaused } from '../data/mode';
 import { TripRow, getActiveTripId, getTrip } from '../data/trips';
 import { C, S } from '../theme';
-import { SetupStatus, getSetupStatus, isReady, requestLocation, requestNotifications } from '../tracking/permissions';
-import { StartupState, checkOnStartup, enableAlwaysOn, startRecording, stopRecording } from '../tracking/recorder';
+import { SetupStatus, getSetupStatus, isReady, requestAll } from '../tracking/permissions';
+import { StartupState, checkOnStartup, startRecorder } from '../tracking/recorder';
 
 interface Props {
   /** Open a recording. focusT = departure time of the trip to show, or null for all trips. */
@@ -55,7 +55,8 @@ export function HomeScreen({ onOpenTrip, onOpenSetup }: Props) {
   const [setup, setSetup] = useState<SetupStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [mode, setMode] = useState<RecordMode>('manual');
+  const [paused, setPausedState] = useState(false);
+  const [menuLeg, setMenuLeg] = useState<LegRow | null>(null);
   const [recorder, setRecorder] = useState<TrackerStatus | null>(null);
   const startupDone = useRef(false);
   const startupFinished = useRef(false);
@@ -73,11 +74,11 @@ export function HomeScreen({ onOpenTrip, onOpenSetup }: Props) {
         lastLive.current = { at: Date.now(), points: trip.point_count };
         await rebuildLegs(trip.id);
       }
-      const [list, status, m] = await Promise.all([listLegs(), getSetupStatus(), getRecordMode()]);
+      const [list, status, p] = await Promise.all([listLegs(), getSetupStatus(), isPaused()]);
       setLegs(list);
       setActive(trip);
       setSetup(status);
-      setMode(m);
+      setPausedState(p);
       setRecorder(NjiaTracker ? NjiaTracker.getStatus() : null);
     } catch (err) {
       setNotice('Could not read saved trips: ' + String((err as Error)?.message || err));
@@ -89,7 +90,7 @@ export function HomeScreen({ onOpenTrip, onOpenSetup }: Props) {
     (async () => {
       if (!startupDone.current) {
         startupDone.current = true;
-        let state: StartupState = 'idle';
+        let state: StartupState = 'recording';
         try {
           state = await checkOnStartup((n) => {
             if (n >= 2000) setNotice(`Bringing in ${n.toLocaleString()} recorded points…`);
@@ -102,6 +103,8 @@ export function HomeScreen({ onOpenTrip, onOpenSetup }: Props) {
           setNotice('The recorder had been stopped (by Android or a battery manager). It is running again; the missing part shows as "No data".');
         } else if (state === 'interrupted') {
           setNotice('The recorder had stopped and could not start again. Open Setup and check every step is done.');
+        } else if (state === 'needsPermission') {
+          setNotice('Njia records all the time, but needs your permission first. Tap "Start recording".');
         } else if (state === 'missing') {
           setNotice('This copy of Njia has no recorder. Install the newest APK from GitHub Releases.');
         }
@@ -118,7 +121,6 @@ export function HomeScreen({ onOpenTrip, onOpenSetup }: Props) {
 
   // While recording, bring in new points every 5 seconds (only while the app is on screen).
   useEffect(() => {
-    if (!active && mode !== 'always') return;
     let timer: ReturnType<typeof setInterval> | null = setInterval(refresh, 5000);
     const sub = AppState.addEventListener('change', (s) => {
       if (s === 'active') {
@@ -133,7 +135,7 @@ export function HomeScreen({ onOpenTrip, onOpenSetup }: Props) {
       if (timer) clearInterval(timer);
       sub.remove();
     };
-  }, [active?.id, mode, refresh]);
+  }, [refresh]);
 
   // Coming back from Android settings or another screen: re-check everything.
   useEffect(() => {
@@ -143,72 +145,31 @@ export function HomeScreen({ onOpenTrip, onOpenSetup }: Props) {
     return () => sub.remove();
   }, [refresh]);
 
+  /** Start or resume. The first time, Android asks for every permission here, in order. */
   const onStart = async () => {
     setBusy(true);
     setNotice(null);
     try {
-      // First time: Android asks for permission right here, then recording starts.
-      let status = await getSetupStatus();
+      const status = await requestAll();
       if (!status.location) {
-        await requestLocation();
-        status = await getSetupStatus();
-        if (!status.location) {
-          throw new Error('Njia needs the Location permission to record where you go. Open Setup to allow it.');
-        }
+        throw new Error('Njia needs the Location permission to record where you go. Open Setup to allow it.');
       }
-      if (!status.notifications) await requestNotifications();
-      await startRecording();
+      await startRecorder(paused ? 'Resume tapped' : 'Start recording tapped');
       lastLive.current = { at: 0, points: -1 };
+      if (!isReady(status)) {
+        setNotice('Recording. Some steps in Setup are still red; until they are done, a trip can be missed after the phone restarts or the battery dies.');
+      }
     } catch (err) {
       Alert.alert('Cannot start', String((err as Error)?.message || err));
     }
     await refresh();
     setBusy(false);
-  };
-
-  /** Always on: the recorder was found stopped. */
-  const onRestart = async () => {
-    setBusy(true);
-    try {
-      await enableAlwaysOn();
-    } catch (err) {
-      Alert.alert('Cannot start', String((err as Error)?.message || err));
-    }
-    await refresh();
-    setBusy(false);
-  };
-
-  const onStop = () => {
-    Alert.alert('Stop recording?', 'Everything recorded is saved on this phone and cut into separate trips.', [
-      { text: 'Keep recording', style: 'cancel' },
-      {
-        text: 'Stop and save',
-        style: 'destructive',
-        onPress: async () => {
-          setBusy(true);
-          setNotice(null);
-          try {
-            const id = await stopRecording();
-            await refresh();
-            if (id == null) {
-              Alert.alert('Nothing saved', 'No GPS position was received during this recording, so there is nothing to save.');
-            } else {
-              onOpenTrip(id, null);
-            }
-          } catch (err) {
-            Alert.alert('Problem while saving', String((err as Error)?.message || err));
-            await refresh();
-          }
-          setBusy(false);
-        },
-      },
-    ]);
   };
 
   const activeLegs = active ? legs.filter((l) => l.trip_id === active.id && l.mode !== 'still') : [];
   const lastActiveIdx = activeLegs.length ? Math.max(...activeLegs.map((l) => l.idx)) : -1;
   const sections = byDay(legs);
-  const setupNeeded = setup != null && !isReady(setup, mode === 'always');
+  const setupNeeded = setup != null && !isReady(setup);
 
   const header = (
     <View>
@@ -225,9 +186,11 @@ export function HomeScreen({ onOpenTrip, onOpenSetup }: Props) {
 
       {setupNeeded ? (
         <Pressable onPress={onOpenSetup} style={styles.warn} accessibilityRole="button">
-          <Text style={styles.warnTitle}>Finish setup for reliable recording</Text>
+          <Text style={styles.warnTitle}>Trips can be missed: finish setup</Text>
           <Text style={styles.warnBody}>
-            Some phone settings can stop the recording when the screen is off. Tap here to fix them.
+            {setup && !setup.background
+              ? 'Location is not set to "Allow all the time". After a restart or a dead battery Njia cannot start again by itself. Tap here to fix it.'
+              : 'Some phone settings can stop the recording or keep it from starting again. Tap here to fix them.'}
           </Text>
         </Pressable>
       ) : null}
@@ -240,26 +203,16 @@ export function HomeScreen({ onOpenTrip, onOpenSetup }: Props) {
       ) : null}
 
       <View style={styles.cardWrap}>
-        {mode === 'always' ? (
-          <AlwaysCard
-            status={recorder}
-            today={active}
-            tripsToday={activeLegs.length}
-            busy={busy}
-            onViewToday={() => active && onOpenTrip(active.id, null)}
-            onRestart={onRestart}
-            onOpenSetup={onOpenSetup}
-          />
-        ) : (
-          <RecordCard
-            active={active}
-            tripsSoFar={activeLegs.length}
-            busy={busy}
-            onStart={onStart}
-            onStop={onStop}
-            onViewLive={() => active && onOpenTrip(active.id, null)}
-          />
-        )}
+        <AlwaysCard
+          status={recorder}
+          today={active}
+          tripsToday={activeLegs.length}
+          busy={busy}
+          paused={paused}
+          onViewToday={() => active && onOpenTrip(active.id, null)}
+          onStart={onStart}
+          onOpenSetup={onOpenSetup}
+        />
       </View>
 
       <Text style={styles.listTitle}>Trips</Text>
@@ -284,15 +237,23 @@ export function HomeScreen({ onOpenTrip, onOpenSetup }: Props) {
             leg={item}
             live={active != null && item.trip_id === active.id && item.idx === lastActiveIdx}
             onPress={() => onOpenTrip(item.trip_id, item.mode === 'still' ? null : item.depart_t)}
+            onLongPress={() => setMenuLeg(item)}
           />
         )}
         ListEmptyComponent={
           <Text style={styles.empty}>
-            No trips yet. Tap “Start recording” and go about your day. Every place where you stop for 5 minutes or
-            more becomes the end of one trip and the start of the next.
+            No trips yet. Njia records all the time: just go about your day. Every place where you stop for 5 minutes
+            or more becomes the end of one trip and the start of the next. Long-press a trip to rename, join, split or
+            delete it.
           </Text>
         }
         contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+      />
+      <LegActions
+        leg={menuLeg}
+        onClose={() => setMenuLeg(null)}
+        onChanged={refresh}
+        onSplit={(l) => onOpenTrip(l.trip_id, l.depart_t)}
       />
     </View>
   );

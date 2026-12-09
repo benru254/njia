@@ -12,6 +12,8 @@ export interface TrackerStatus {
   startedAt: number;
   lastFixT: number;
   lastFixAcc: number;
+  /** "Physical activity" permission (needed for restart-when-moving). */
+  motionPermission: boolean;
 }
 
 export interface TrackerConfig {

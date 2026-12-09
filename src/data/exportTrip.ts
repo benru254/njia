@@ -24,6 +24,8 @@ export async function loadTripFile(
       places: x.places,
       edits: x.edits,
       modes: x.modes,
+      names: x.names,
+      hidden: x.hidden,
       settings: x.settings,
       view,
     }),
@@ -69,7 +71,7 @@ export async function shareKml(trip: TripRow): Promise<void> {
   if (!x.points.length) throw new Error('This recording has no GPS points yet.');
   const { a, seg } = analyzeInputs(x);
   const title = trip.name || `Njia ${formatDate(trip.started_at)}`;
-  const kml = buildKml(a, seg, { title, modes: x.modes, vehicle: x.settings.vehicle });
+  const kml = buildKml(a, seg, { title, modes: x.modes, vehicle: x.settings.vehicle, names: x.names, hidden: x.hidden });
   await shareText(
     `njia_${fileStamp(trip.started_at)}.kml`,
     kml,
@@ -88,7 +90,12 @@ export async function shareBackup(trip: TripRow): Promise<void> {
   const x = await loadInputs(trip.id);
   const { a, seg } = analyzeInputs(x);
   file.type = 'FeatureCollection';
-  file.features = buildGeoFeatures(a, seg, { modes: x.modes, vehicle: x.settings.vehicle });
+  file.features = buildGeoFeatures(a, seg, {
+    modes: x.modes,
+    vehicle: x.settings.vehicle,
+    names: x.names,
+    hidden: x.hidden,
+  });
   await shareText(
     `njia_${fileStamp(trip.started_at)}.json`,
     JSON.stringify(file),

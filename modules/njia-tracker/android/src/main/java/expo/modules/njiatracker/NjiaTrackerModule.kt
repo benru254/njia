@@ -23,6 +23,7 @@ class NjiaTrackerModule : Module() {
       val ctx = context
       TrackerPrefs(ctx).enabled = true
       RestartReceiver.scheduleWatchdog(ctx)
+      MotionWatch.register(ctx)
       TrackerService.start(ctx, why)
     }
 
@@ -31,6 +32,7 @@ class NjiaTrackerModule : Module() {
       val ctx = context
       TrackerPrefs(ctx).enabled = false
       RestartReceiver.cancelWatchdog(ctx)
+      MotionWatch.unregister(ctx)
       ctx.stopService(Intent(ctx, TrackerService::class.java))
     }
 
@@ -40,7 +42,8 @@ class NjiaTrackerModule : Module() {
         "running" to TrackerService.running,
         "startedAt" to TrackerService.startedAt.toDouble(),
         "lastFixT" to TrackerService.lastFixT.toDouble(),
-        "lastFixAcc" to TrackerService.lastFixAcc.toDouble()
+        "lastFixAcc" to TrackerService.lastFixAcc.toDouble(),
+        "motionPermission" to MotionWatch.hasPermission(context)
       )
     }
 

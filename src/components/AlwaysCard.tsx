@@ -12,8 +12,11 @@ interface Props {
   today: TripRow | null;
   tripsToday: number;
   busy: boolean;
+  /** Paused in Setup. */
+  paused: boolean;
   onViewToday: () => void;
-  onRestart: () => void;
+  /** Start (asks for permissions first if needed) or resume. */
+  onStart: () => void;
   onOpenSetup: () => void;
 }
 
@@ -28,8 +31,8 @@ function Cell({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** Top card in Always-on mode: is the recorder running, and what has today looked like. */
-export function AlwaysCard({ status, today, tripsToday, busy, onViewToday, onRestart, onOpenSetup }: Props) {
+/** Top card: is the recorder running, and what has the current day looked like. */
+export function AlwaysCard({ status, today, tripsToday, busy, paused, onViewToday, onStart, onOpenSetup }: Props) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 5000);
@@ -39,9 +42,12 @@ export function AlwaysCard({ status, today, tripsToday, busy, onViewToday, onRes
   const running = !!status?.running;
   let line: string;
   let lineColor = C.go;
-  if (!running) {
-    line = 'The recorder is not running. Tap "Start again".';
+  if (paused) {
+    line = 'Recording is paused. Nothing is recorded until you resume.';
     lineColor = C.warn;
+  } else if (!running) {
+    line = 'The recorder is not running. Tap "Start recording".';
+    lineColor = C.stop;
   } else if (!status!.lastFixT || now - status!.lastFixT > 60_000) {
     line = 'GPS on · no signal right now (indoors?). Recording continues when it returns.';
     lineColor = C.warn;
@@ -51,15 +57,15 @@ export function AlwaysCard({ status, today, tripsToday, busy, onViewToday, onRes
   }
 
   return (
-    <View style={[styles.card, running ? styles.cardOn : styles.cardOff]}>
+    <View style={[styles.card, running ? styles.cardOn : paused ? styles.cardOff : styles.cardStopped]}>
       <View style={styles.row}>
-        <View style={[styles.dot, { backgroundColor: running ? C.go : C.warn }]} />
-        <Text style={styles.title}>ALWAYS ON</Text>
-        <Text style={styles.small}>{running ? 'recording by itself' : 'stopped'}</Text>
+        <View style={[styles.dot, { backgroundColor: running ? C.go : paused ? C.warn : C.stop }]} />
+        <Text style={styles.title}>{paused ? 'PAUSED' : 'ALWAYS ON'}</Text>
+        <Text style={styles.small}>{running ? 'recording by itself' : paused ? 'by you, in Setup' : 'stopped'}</Text>
       </View>
       <View style={styles.grid}>
-        <Cell label="Trips today" value={String(tripsToday)} />
-        <Cell label="Distance today" value={formatDistance(today?.distance_m ?? 0)} />
+        <Cell label="Trips" value={String(tripsToday)} />
+        <Cell label="Distance" value={formatDistance(today?.distance_m ?? 0)} />
         <Cell
           label="Since"
           value={today ? formatDurationShort((now - today.started_at) / 1000) : '–'}
@@ -69,7 +75,7 @@ export function AlwaysCard({ status, today, tripsToday, busy, onViewToday, onRes
       {running ? (
         <Btn label="See today's trips" kind="primary" big onPress={onViewToday} disabled={!today} style={styles.btn} />
       ) : (
-        <Btn label="Start again" kind="go" big busy={busy} onPress={onRestart} style={styles.btn} />
+        <Btn label={paused ? 'Resume recording' : 'Start recording'} kind="go" big busy={busy} onPress={onStart} style={styles.btn} />
       )}
       <Btn label="Recording settings" onPress={onOpenSetup} style={styles.btn2} />
     </View>
@@ -80,6 +86,7 @@ const styles = StyleSheet.create({
   card: { backgroundColor: C.card, borderRadius: S.radius, padding: S.pad, borderWidth: 1 },
   cardOn: { borderColor: C.go },
   cardOff: { borderColor: C.warn },
+  cardStopped: { borderColor: C.stop },
   row: { flexDirection: 'row', alignItems: 'center' },
   dot: { width: 10, height: 10, borderRadius: 5, marginRight: 8 },
   title: { color: C.text, fontWeight: '800', letterSpacing: 1, fontSize: 14 },
